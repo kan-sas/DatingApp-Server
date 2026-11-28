@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.server.ResponseStatusException
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
 import java.util.Base64
 
 @Service
@@ -28,7 +29,15 @@ class AuthService(
         val refreshToken: String,
     )
 
-    fun register(email: String, password: String, name: String): UserEntity {
+    fun register(
+        email: String,
+        password: String,
+        name: String,
+        lastName: String,
+        birthDate: LocalDate? = LocalDate.now(),
+        gender: String,
+        phoneNumber: String,
+    ): UserEntity {
         val user = userRepository.findByEmail(email.trim())
         if(user != null) {
             throw ResponseStatusException(HttpStatus.CONFLICT, "User with that email already exists")
@@ -37,7 +46,11 @@ class AuthService(
             UserEntity(
                 name = name,
                 email = email,
+                gender = gender,
+                lastName = lastName,
+                birthDate = birthDate,
                 hashedPassword = hashEncoder.encode(password),
+                phoneNumber = phoneNumber
             )
         )
     }
