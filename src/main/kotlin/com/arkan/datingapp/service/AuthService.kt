@@ -29,42 +29,68 @@ class AuthService(
         val refreshToken: String,
     )
 
+    @Transactional
     fun register(
-        email: String,
-        password: String,
         name: String,
-        lastName: String,
-        birthDate: LocalDate? = LocalDate.now(),
-        gender: String,
-        phoneNumber: String,
-    ): UserEntity {
-        val user = userRepository.findByEmail(email.trim())
-        if(user != null) {
-            throw ResponseStatusException(HttpStatus.CONFLICT, "User with that email already exists")
+        lastName: String?,
+        birthDate: LocalDate?,
+        gender: String?,
+        interests: List<String>,
+        pictures: List<String>,
+        profilePictureUrl: String?,
+        phoneNumber: String?,
+        verificationId: String?
+    ): TokenPair {
+        val cleanPhone = phoneNumber?.trim()
+        if (cleanPhone.isNullOrBlank()) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Phone number is required")
         }
-        return userRepository.save(
+        if (verificationId.isNullOrBlank()) {
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phone verification failed: missing verificationId")
+        }
+
+        val existingUser = userRepository.findByPhoneNumber(cleanPhone)
+        if (existingUser != null) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "User with this phone number already exists")
+        }
+
+        val savedUser = userRepository.save(
             UserEntity(
-                name = name,
-                email = email,
-                gender = gender,
-                lastName = lastName,
+                name = name.trim(),
+                lastName = lastName?.trim(),
                 birthDate = birthDate,
-                hashedPassword = hashEncoder.encode(password),
-                phoneNumber = phoneNumber
+                gender = gender,
+                phoneNumber = cleanPhone,
+                profilePictureUrl = profilePictureUrl,
+                interests = interests.toMutableList(),
+                photos = pictures.toMutableList()
             )
+        )
+
+        val newAccessToken = jwtService.generateAccessToken(savedUser.id.toString())
+        val newRefreshToken = jwtService.generateRefreshToken(savedUser.id.toString())
+
+        storeRefreshToken(savedUser.id, newRefreshToken)
+
+        return TokenPair(
+            accessToken = newAccessToken,
+            refreshToken = newRefreshToken
         )
     }
 
-    fun login(email: String, password: String, name: String): TokenPair{
+    fun login(email: String, password: String): TokenPair {
         val user = userRepository.findByEmail(email)
             ?: throw BadCredentialsException("Invalid credentials")
 
-        if(!hashEncoder.matches(password, user.hashedPassword)){
+        val storedHash = user.hashedPassword
+            ?: throw BadCredentialsException("Password login is not configured for this account")
+
+        if (!hashEncoder.matches(password, storedHash)) {
             throw BadCredentialsException("Invalid credentials")
         }
 
-        val newAccessToken = jwtService.generateAccessToken(user.id.toHexString())
-        val newRefreshToken = jwtService.generateRefreshToken(user.id.toHexString())
+        val newAccessToken = jwtService.generateAccessToken(user.id.toString())
+        val newRefreshToken = jwtService.generateRefreshToken(user.id.toString())
 
         storeRefreshToken(user.id, newRefreshToken)
 
@@ -75,13 +101,13 @@ class AuthService(
     }
 
     @Transactional
-    fun refresh(refreshToken: String): TokenPair{
-        if(!jwtService.validateRefreshToken(refreshToken)){
+    fun refresh(refreshToken: String): TokenPair {
+        if (!jwtService.validateRefreshToken(refreshToken)) {
             throw ResponseStatusException(HttpStatusCode.valueOf(401), "Invalid refresh token")
         }
 
         val userId = jwtService.getUserIdFromToken(refreshToken)
-        val user = userRepository.findById(userId.toLong()).orElseThrow{
+        val user = userRepository.findById(userId.toLong()).orElseThrow {
             ResponseStatusException(HttpStatusCode.valueOf(404), "Invalid refresh token")
         }
         val hashed = hashToken(refreshToken)
@@ -104,7 +130,7 @@ class AuthService(
         )
     }
 
-    private fun storeRefreshToken(userId: Long, rawRefreshToken: String){
+    private fun storeRefreshToken(userId: Long, rawRefreshToken: String) {
         val hashed = hashToken(rawRefreshToken)
         val expiryMs = jwtService.refreshTokenValidityMs
         val expiresAt = Instant.now().plusMillis(expiryMs)
@@ -118,7 +144,7 @@ class AuthService(
         )
     }
 
-    private fun hashToken(token: String) : String{
+    private fun hashToken(token: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val hashedBytes = digest.digest(token.toByteArray())
         return Base64.getEncoder().encodeToString(hashedBytes)

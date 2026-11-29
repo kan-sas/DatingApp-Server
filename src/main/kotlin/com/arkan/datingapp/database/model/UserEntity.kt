@@ -13,32 +13,38 @@ data class UserEntity(
     @Column(nullable = false, unique = true)
     val phoneNumber: String,
 
-    @Column(nullable = false, unique = true)
-    val email: String,
+    @Column(nullable = true, unique = true)
+    val email: String? = null,
 
-    @Column(nullable = false)
-    val hashedPassword: String,
+    @Column(nullable = true)
+    val hashedPassword: String? = null,
 
     @Column(nullable = false)
     var name: String,
 
     @Column(nullable = true)
-    var lastName: String?,
+    var lastName: String? = null,
 
     @Column(nullable = true)
     var birthDate: LocalDate? = null,
 
     @Column(nullable = true)
-    var gender: String? = null, // Например: "MALE", "FEMALE", "OTHER"
-
-    @Column(nullable = true, length = 500)
-    var bio: String? = null, // О себе / описание профиля
+    var gender: String? = null,
 
     @Column(nullable = true)
-    var location: String? = null, // Город / Локация
+    var profilePictureUrl: String? = null,
+
+    @Column(nullable = true)
+    var location: String? = null,
+
+    //Убедится что не бесполезно
+    @ElementCollection
+    @CollectionTable(name = "user_interests", joinColumns = [JoinColumn(name = "user_id")])
+    @Column(name = "interest")
+    var interests: MutableList<String> = mutableListOf(),
 
     @ElementCollection
     @CollectionTable(name = "user_photos", joinColumns = [JoinColumn(name = "user_id")])
     @Column(name = "photo_url")
-    var photos: MutableList<String> = mutableListOf(), // Ссылки на фотографии профиля из макета
+    var photos: MutableList<String> = mutableListOf(),
 )

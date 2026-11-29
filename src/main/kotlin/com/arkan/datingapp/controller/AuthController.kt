@@ -3,7 +3,7 @@ package com.arkan.datingapp.controller
 import com.arkan.datingapp.service.AuthService
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Email
-import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.NotBlank
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -15,21 +15,25 @@ import java.time.LocalDate
 class AuthController(
     private val authService: AuthService,
 ) {
-    data class AuthRequest(
-        @field:Email(
-            message = "Invalid email format."
-        )
+    data class LoginRequest(
+        @field:Email(message = "Invalid email format.")
         val email: String,
-        @field:Pattern(
-            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).{9,}\$",
-            message = "password must be at least 9 characters long and contain at least 1 digit, uppercase and lowercase character."
-        )
         val password: String,
+        val name: String? = null
+    )
+
+    data class RegisterRequest(
         val name: String,
         val lastName: String,
-        val birthDate: LocalDate,
-        val gender: String,
-        val phoneNumber: String,
+        val birthDate: LocalDate? = null,
+        val gender: String? = null,
+        val bio: List<String> = emptyList(),
+        val pictures: List<String> = emptyList(),
+        val profilePictureUrl: String? = null,
+        @field:NotBlank(message = "Phone number is required")
+        val phoneNumber: String?,
+        @field:NotBlank(message = "Verification ID is required")
+        val verificationId: String?
     )
 
     data class RefreshRequest(
@@ -38,30 +42,32 @@ class AuthController(
 
     @PostMapping("/login")
     fun login(
-        @RequestBody body: AuthRequest
-    ): AuthService.TokenPair{
-        return authService.login(body.email, body.password, body.name)
+        @Valid @RequestBody body: LoginRequest
+    ): AuthService.TokenPair {
+        return authService.login(body.email, body.password)
     }
 
     @PostMapping("/register")
     fun register(
-        @Valid @RequestBody body: AuthRequest
-    ){
-        authService.register(
-            body.email,
-            body.password,
-            body.name,
-            body.lastName,
-            body.birthDate,
-            body.gender,
-            body.phoneNumber,
+        @Valid @RequestBody body: RegisterRequest
+    ): AuthService.TokenPair {
+        return authService.register(
+            name = body.name,
+            lastName = body.lastName,
+            birthDate = body.birthDate,
+            gender = body.gender,
+            interests = body.bio,
+            pictures = body.pictures,
+            profilePictureUrl = body.profilePictureUrl,
+            phoneNumber = body.phoneNumber,
+            verificationId = body.verificationId
         )
     }
 
     @PostMapping("/refresh")
     fun refresh(
         @RequestBody body: RefreshRequest
-    ): AuthService.TokenPair{
+    ): AuthService.TokenPair {
         return authService.refresh(body.refreshToken)
     }
 }
