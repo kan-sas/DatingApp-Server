@@ -15,7 +15,12 @@ import java.time.LocalDate
 class AuthController(
     private val authService: AuthService,
 ) {
-    data class LoginRequest(
+    data class FirebaseLoginRequest(
+        @field:NotBlank(message = "Firebase token is required")
+        val verificationId: String?
+    )
+
+    data class EmailLoginRequest(
         @field:Email(message = "Invalid email format.")
         val email: String,
         val password: String,
@@ -30,8 +35,6 @@ class AuthController(
         val bio: List<String> = emptyList(),
         val pictures: List<String> = emptyList(),
         val profilePictureUrl: String? = null,
-        @field:NotBlank(message = "Phone number is required")
-        val phoneNumber: String?,
         @field:NotBlank(message = "Verification ID is required")
         val verificationId: String?
     )
@@ -41,8 +44,15 @@ class AuthController(
     )
 
     @PostMapping("/login")
-    fun login(
-        @Valid @RequestBody body: LoginRequest
+    fun loginWithFirebase(
+        @Valid @RequestBody body: FirebaseLoginRequest
+    ): AuthService.TokenPair {
+        return authService.loginWithFirebase(body.verificationId)
+    }
+
+    @PostMapping("/login/email")
+    fun loginWithEmail(
+        @Valid @RequestBody body: EmailLoginRequest
     ): AuthService.TokenPair {
         return authService.login(body.email, body.password)
     }
@@ -59,7 +69,6 @@ class AuthController(
             interests = body.bio,
             pictures = body.pictures,
             profilePictureUrl = body.profilePictureUrl,
-            phoneNumber = body.phoneNumber,
             verificationId = body.verificationId
         )
     }

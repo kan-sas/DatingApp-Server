@@ -1,6 +1,8 @@
 package com.arkan.datingapp.database.model
 
 import jakarta.persistence.*
+import org.hibernate.annotations.OnDelete
+import org.hibernate.annotations.OnDeleteAction
 import java.time.LocalDate
 
 @Entity
@@ -37,14 +39,15 @@ data class UserEntity(
     @Column(nullable = true)
     var location: String? = null,
 
-    //Убедится что не бесполезно
     @ElementCollection
     @CollectionTable(name = "user_interests", joinColumns = [JoinColumn(name = "user_id")])
+    @OnDelete(action = OnDeleteAction.CASCADE)
     @Column(name = "interest")
     var interests: MutableList<String> = mutableListOf(),
 
     @ElementCollection
     @CollectionTable(name = "user_photos", joinColumns = [JoinColumn(name = "user_id")])
+    @OnDelete(action = OnDeleteAction.CASCADE)
     @Column(name = "photo_url")
     var photos: MutableList<String> = mutableListOf(),
 )

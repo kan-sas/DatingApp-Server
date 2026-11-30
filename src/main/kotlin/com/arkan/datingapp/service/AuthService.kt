@@ -6,6 +6,7 @@ import com.arkan.datingapp.database.repository.RefreshTokenRepository
 import com.arkan.datingapp.database.repository.UserRepository
 import com.arkan.datingapp.security.HashEncoder
 import com.arkan.datingapp.security.JwtService
+import com.google.firebase.auth.FirebaseAuth
 import org.springframework.http.HttpStatus
 import org.springframework.http.HttpStatusCode
 import org.springframework.security.authentication.BadCredentialsException
@@ -22,7 +23,8 @@ class AuthService(
     private val jwtService: JwtService,
     private val userRepository: UserRepository,
     private val hashEncoder: HashEncoder,
-    private val refreshTokenRepository: RefreshTokenRepository
+    private val refreshTokenRepository: RefreshTokenRepository,
+    private val firebaseAuth: FirebaseAuth
 ) {
     data class TokenPair(
         val accessToken: String,
@@ -38,19 +40,11 @@ class AuthService(
         interests: List<String>,
         pictures: List<String>,
         profilePictureUrl: String?,
-        phoneNumber: String?,
         verificationId: String?
     ): TokenPair {
-        val cleanPhone = phoneNumber?.trim()
-        if (cleanPhone.isNullOrBlank()) {
-            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Phone number is required")
-        }
-        if (verificationId.isNullOrBlank()) {
-            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phone verification failed: missing verificationId")
-        }
+        val verifiedPhone = extractVerifiedPhone(verificationId)
 
-        val existingUser = userRepository.findByPhoneNumber(cleanPhone)
-        if (existingUser != null) {
+        if (userRepository.findByPhoneNumber(verifiedPhone) != null) {
             throw ResponseStatusException(HttpStatus.CONFLICT, "User with this phone number already exists")
         }
 
@@ -60,22 +54,27 @@ class AuthService(
                 lastName = lastName?.trim(),
                 birthDate = birthDate,
                 gender = gender,
-                phoneNumber = cleanPhone,
+                phoneNumber = verifiedPhone,
                 profilePictureUrl = profilePictureUrl,
                 interests = interests.toMutableList(),
                 photos = pictures.toMutableList()
             )
         )
 
-        val newAccessToken = jwtService.generateAccessToken(savedUser.id.toString())
-        val newRefreshToken = jwtService.generateRefreshToken(savedUser.id.toString())
+        return issueTokenPair(savedUser.id)
+    }
 
-        storeRefreshToken(savedUser.id, newRefreshToken)
+    @Transactional
+    fun loginWithFirebase(verificationId: String?): TokenPair {
+        val verifiedPhone = extractVerifiedPhone(verificationId)
 
-        return TokenPair(
-            accessToken = newAccessToken,
-            refreshToken = newRefreshToken
-        )
+        val user = userRepository.findByPhoneNumber(verifiedPhone)
+            ?: throw ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "User not found. Please register first."
+            )
+
+        return issueTokenPair(user.id)
     }
 
     fun login(email: String, password: String): TokenPair {
@@ -89,15 +88,7 @@ class AuthService(
             throw BadCredentialsException("Invalid credentials")
         }
 
-        val newAccessToken = jwtService.generateAccessToken(user.id.toString())
-        val newRefreshToken = jwtService.generateRefreshToken(user.id.toString())
-
-        storeRefreshToken(user.id, newRefreshToken)
-
-        return TokenPair(
-            accessToken = newAccessToken,
-            refreshToken = newRefreshToken
-        )
+        return issueTokenPair(user.id)
     }
 
     @Transactional
@@ -119,10 +110,28 @@ class AuthService(
 
         refreshTokenRepository.deleteByUserIdAndHashedToken(user.id, hashed)
 
-        val newAccessToken = jwtService.generateAccessToken(userId)
-        val newRefreshToken = jwtService.generateRefreshToken(userId)
+        return issueTokenPair(user.id)
+    }
 
-        storeRefreshToken(user.id, newRefreshToken)
+    private fun extractVerifiedPhone(firebaseIdToken: String?): String {
+        if (firebaseIdToken.isNullOrBlank()) {
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing Firebase ID token")
+        }
+
+        val decodedToken = try {
+            firebaseAuth.verifyIdToken(firebaseIdToken)
+        } catch (e: Exception) {
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired Firebase token")
+        }
+
+        return decodedToken.claims["phone_number"] as? String
+            ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Phone number not found in Firebase token")
+    }
+
+    private fun issueTokenPair(userId: Long): TokenPair {
+        val newAccessToken = jwtService.generateAccessToken(userId.toString())
+        val newRefreshToken = jwtService.generateRefreshToken(userId.toString())
+        storeRefreshToken(userId, newRefreshToken)
 
         return TokenPair(
             accessToken = newAccessToken,
